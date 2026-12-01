@@ -12,6 +12,7 @@ import {
   PanResponder,
   Platform,
   Pressable,
+  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -3753,6 +3754,15 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '800',
     marginLeft: 8,
+  },
+  locationBox: {
+    minWidth: 190,
+    gap: 4,
+    paddingVertical: 2,
+  },
+  locationCoords: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   locationMapModalCard: {
     borderTopLeftRadius: 26,
