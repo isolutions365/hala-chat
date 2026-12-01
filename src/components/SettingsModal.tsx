@@ -4,6 +4,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { TestVersionBanner } from './TestVersionBanner';
 import { TwoStepSettings } from './TwoStepSettings';
 import { NotificationSoundsSettings } from './NotificationSoundsSettings';
+import { NotificationDiagnosticsScreen } from './NotificationDiagnosticsScreen';
 import { PrayerRamadanSection } from './PrayerRamadanSection';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -38,6 +39,7 @@ import {
   Smartphone,
   History,
   RefreshCw,
+  Activity,
 } from 'lucide-react';
 import { Language, UserProfile } from '../types';
 import { generateContactQrDataUrl, generateContactQrPayload } from '../lib/qrCode';
@@ -71,6 +73,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const isRtl = language === 'ar';
   const modalRef = useRef<HTMLDivElement>(null);
   const [showSoundsSettings, setShowSoundsSettings] = useState(false);
+  const [showNotificationDiagnostics, setShowNotificationDiagnostics] = useState(false);
   const [showTwoStep, setShowTwoStep] = useState(false);
   const [isLinkingEmail, setIsLinkingEmail] = useState(false);
   const [linkEmail, setLinkEmail] = useState('');
@@ -253,6 +256,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!isOpen) {
       setShowTwoStep(false);
+      setShowSoundsSettings(false);
+      setShowNotificationDiagnostics(false);
       return;
     }
     const previous = document.activeElement as HTMLElement | null;
@@ -392,6 +397,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   setMessageSoundEnabled(localStorage.getItem('hala.messageSoundEnabled') !== 'false');
                 } catch {}
               }}
+            />
+          ) : showNotificationDiagnostics ? (
+            <NotificationDiagnosticsScreen
+              isRtl={isRtl}
+              onClose={() => setShowNotificationDiagnostics(false)}
             />
           ) : showTwoStep ? (
             <TwoStepSettings
@@ -1121,6 +1131,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="flex items-center gap-1.5">
                       <Volume2 className="w-3.5 h-3.5" />
                       <span>{isRtl ? 'تخصيص نغمات الإشعارات والمكالمات' : 'Customize notification & call tones'}</span>
+                    </div>
+                    <ChevronRight className={`w-3.5 h-3.5 ${isRtl ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowNotificationDiagnostics(true)}
+                    className="w-full pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-[#087F75] dark:text-teal-400 hover:text-[#06685F] transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <Activity className="w-3.5 h-3.5" />
+                      <span>Notification diagnostics</span>
                     </div>
                     <ChevronRight className={`w-3.5 h-3.5 ${isRtl ? 'rotate-180' : ''}`} />
                   </button>

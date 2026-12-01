@@ -76,6 +76,22 @@ service cloud.firestore {
      allow read, delete: if ownAny(uid);
      allow create, update: if ownAny(uid) && valid(request.resource.data);
     }
+    match /fcmTokens/{tokenId} {
+     function isValidFcmTokenId(id) {
+      return id is string && id.size() >= 10 && id.size() <= 512 && id.matches('^[a-zA-Z0-9_.:\\-]+$');
+     }
+     function isValidFcmToken(d) {
+      return d.keys().hasAll(['token','platform','updatedAt'])
+       && d.keys().hasOnly(['token','platform','updatedAt','userAgent'])
+       && d.token is string && d.token == tokenId
+       && d.platform in ['android','ios','web']
+       && (d.updatedAt is timestamp || str(d.updatedAt,40))
+       && opt(d,'userAgent',500);
+     }
+     allow get, delete: if ownAny(uid) && isValidFcmTokenId(tokenId);
+     allow list: if ownAny(uid);
+     allow create, update: if ownAny(uid) && isValidFcmTokenId(tokenId) && isValidFcmToken(request.resource.data);
+    }
    }
    match /users_public/{uid} {
     function valid(d) { let p=getAfter(/databases/$(database)/documents/users/$(uid)).data;
@@ -396,11 +412,11 @@ service cloud.firestore {
    }
    function callParty(d) { return auth() && (d.calleeId==request.auth.uid || d.callerId==request.auth.uid); }
    match /calls/{id} {
-    function valid(d) { return d.keys().hasOnly(['id','chatId','callerId','callerName','callerAvatar','callerPhone','calleeId','calleeName','calleeAvatar','calleePhone','type','status','startedAt','connectedAt','endedAt','durationSeconds']) && d.id==id && str(d.callerId,128) && str(d.calleeId,128) && d.callerId!=d.calleeId && str(d.callerName,100) && str(d.calleeName,100) && opt(d,'callerAvatar',65000) && opt(d,'calleeAvatar',65000) && opt(d,'callerPhone',25) && opt(d,'calleePhone',25) && opt(d,'chatId',128) && d.type in ['voice','video'] && d.status in ['ringing','ongoing','ended','declined','missed','cancelled'] && str(d.startedAt,40) && opt(d,'connectedAt',40) && opt(d,'endedAt',40) && d.get('durationSeconds',0) is number && d.get('durationSeconds',0)>=0 && d.get('durationSeconds',0)<=86400; }
+    function valid(d) { return d.keys().hasOnly(['id','chatId','callerId','callerName','callerAvatar','callerPhone','calleeId','calleeName','calleeAvatar','calleePhone','type','status','startedAt','connectedAt','endedAt','durationSeconds']) && d.id==id && str(d.callerId,128) && str(d.calleeId,128) && d.callerId!=d.calleeId && str(d.callerName,100) && str(d.calleeName,100) && opt(d,'callerAvatar',65000) && opt(d,'calleeAvatar',65000) && opt(d,'callerPhone',25) && opt(d,'calleePhone',25) && opt(d,'chatId',128) && d.type in ['voice','video'] && d.status in ['calling','ringing','ongoing','ended','declined','missed','cancelled'] && str(d.startedAt,40) && opt(d,'connectedAt',40) && opt(d,'endedAt',40) && d.get('durationSeconds',0) is number && d.get('durationSeconds',0)>=0 && d.get('durationSeconds',0)<=86400; }
     allow read: if callParty(resource.data);
-    allow create: if auth() && valid(request.resource.data) && request.resource.data.callerId==request.auth.uid && request.resource.data.status=='ringing';
+    allow create: if auth() && valid(request.resource.data) && request.resource.data.callerId==request.auth.uid && request.resource.data.status in ['calling','ringing'];
     allow update: if callParty(resource.data) && valid(request.resource.data) && changedOnly(['status','connectedAt','endedAt','durationSeconds'])
-     && ((resource.data.status=='ringing' && ((own(resource.data.calleeId) && request.resource.data.status in ['ongoing','declined']) || request.resource.data.status in ['ended','missed','cancelled'])) || (resource.data.status=='ongoing' && request.resource.data.status=='ended'));
+     && ((resource.data.status=='calling' && ((own(resource.data.calleeId) && request.resource.data.status in ['ringing','ongoing','declined']) || request.resource.data.status in ['ended','missed','cancelled'])) || (resource.data.status=='ringing' && ((own(resource.data.calleeId) && request.resource.data.status in ['ongoing','declined']) || request.resource.data.status in ['ended','missed','cancelled'])) || (resource.data.status=='ongoing' && request.resource.data.status=='ended'));
     
     match /ratings/{uid} {
       function parent() { return get(/databases/$(database)/documents/calls/$(id)).data; }

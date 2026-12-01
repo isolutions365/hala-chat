@@ -3,10 +3,14 @@ package com.halachat.app;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.os.Build;
+import android.view.View;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
@@ -43,10 +47,29 @@ public class MainActivity extends BridgeActivity {
         }
 
         handleCallWakeupIntent(getIntent());
+        applyAndroid16PlusEdgeToEdgeInsets();
         syncNativeFcmToken();
 
         appUpdateManager = new AppUpdateManager(this);
         appUpdateManager.checkOnLaunch();
+    }
+
+    private void applyAndroid16PlusEdgeToEdgeInsets() {
+        if (Build.VERSION.SDK_INT < 36) {
+            return;
+        }
+        View contentView = findViewById(android.R.id.content);
+        if (contentView == null) {
+            return;
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime()
+            );
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return windowInsets;
+        });
+        ViewCompat.requestApplyInsets(contentView);
     }
 
     @Override
@@ -137,7 +160,9 @@ public class MainActivity extends BridgeActivity {
             String callAction = intent.getStringExtra(NotificationHelper.EXTRA_CALL_ACTION);
             if (callId != null && !callId.trim().isEmpty() && callAction != null && !callAction.trim().isEmpty()) {
                 NotificationHelper.cancelCallNotification(this, callId);
-                AndroidNotificationBridge.deliverOrQueueCallAction(this, callAction.trim(), callId.trim());
+                if (!callId.trim().startsWith("diag_test_call_")) {
+                    AndroidNotificationBridge.deliverOrQueueCallAction(this, callAction.trim(), callId.trim());
+                }
             }
             return;
         }

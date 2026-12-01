@@ -12,22 +12,28 @@ import android.graphics.Color;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.app.RemoteInput;
+import org.json.JSONObject;
 
 public final class NotificationHelper {
 
-    public static final String CHANNEL_MESSAGES = "hala_messages_v4";
-    public static final String CHANNEL_CALLS = "hala_calls_v4";
+    public static final String CHANNEL_MESSAGES = "hala_messages_v5";
+    public static final String CHANNEL_CALLS = "hala_calls_v5";
     private static final String[] LEGACY_CHANNELS = new String[] {
         "hala_messages",
         "hala_messages_v2",
         "hala_messages_v3",
+        "hala_messages_v4",
         "hala_calls",
         "hala_calls_v2",
-        "hala_calls_v3"
+        "hala_calls_v3",
+        "hala_calls_v4"
     };
 
     public static final String EXTRA_CHAT_ID = "hala_chat_id";
@@ -42,6 +48,10 @@ public final class NotificationHelper {
 
     private static volatile String activeRingingCallId = null;
     private static volatile long activeRingingCallStartedAt = 0L;
+    private static final Object TEST_CALL_LOCK = new Object();
+    private static final Handler TEST_CALL_HANDLER = new Handler(Looper.getMainLooper());
+    private static Runnable pendingTestCallRunnable = null;
+    private static PowerManager.WakeLock pendingTestWakeLock = null;
 
     private NotificationHelper() {}
 
@@ -370,5 +380,143 @@ public final class NotificationHelper {
             return CALL_NOTIFICATION_BASE_ID;
         }
         return CALL_NOTIFICATION_BASE_ID + Math.abs(callId.hashCode() % 9000) + 1;
+    }
+
+    public static void scheduleTestIncomingCallNotification(Context context, long delayMs) {
+        if (context == null) {
+            return;
+        }
+        final Context appContext = context.getApplicationContext();
+        final long safeDelayMs = Math.max(1000L, Math.min(delayMs, 30_000L));
+
+        synchronized (TEST_CALL_LOCK) {
+            if (pendingTestCallRunnable != null) {
+                TEST_CALL_HANDLER.removeCallbacks(pendingTestCallRunnable);
+                pendingTestCallRunnable = null;
+            }
+            if (pendingTestWakeLock != null) {
+                try {
+                    if (pendingTestWakeLock.isHeld()) {
+                        pendingTestWakeLock.release();
+                    }
+                } catch (Throwable ignored) {}
+                pendingTestWakeLock = null;
+            }
+
+            try {
+                PowerManager pm = (PowerManager) appContext.getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    PowerManager.WakeLock wl = pm.newWakeLock(
+                        PowerManager.PARTIAL_WAKE_LOCK,
+                        "HalaChat:DiagTestCallTimer"
+                    );
+                    wl.setReferenceCounted(false);
+                    wl.acquire(safeDelayMs + 5000L);
+                    pendingTestWakeLock = wl;
+                }
+            } catch (Throwable ignored) {}
+
+            pendingTestCallRunnable = () -> {
+                try {
+                    String testCallId = "diag_test_call_" + System.currentTimeMillis();
+                    showIncomingCallNotification(
+                        appContext,
+                        "Diagnostics Test Caller",
+                        "voice",
+                        testCallId
+                    );
+                } finally {
+                    synchronized (TEST_CALL_LOCK) {
+                        pendingTestCallRunnable = null;
+                        if (pendingTestWakeLock != null) {
+                            try {
+                                if (pendingTestWakeLock.isHeld()) {
+                                    pendingTestWakeLock.release();
+                                }
+                            } catch (Throwable ignored) {}
+                            pendingTestWakeLock = null;
+                        }
+                    }
+                }
+            };
+            TEST_CALL_HANDLER.postDelayed(pendingTestCallRunnable, safeDelayMs);
+        }
+    }
+
+    public static JSONObject getChannelDiagnosticsJson(Context context, String channelId) {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("id", channelId);
+            if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                out.put("exists", false);
+                out.put("importance", -1);
+                out.put("importanceLabel", "N/A (SDK < 26)");
+                out.put("soundUri", "default");
+                out.put("lockscreenVisibility", 1);
+                out.put("lockscreenVisibilityLabel", "PUBLIC (1)");
+                return out;
+            }
+            NotificationManager manager = context.getSystemService(NotificationManager.class);
+            NotificationChannel ch = manager != null ? manager.getNotificationChannel(channelId) : null;
+            if (ch == null) {
+                out.put("exists", false);
+                out.put("importance", -1000);
+                out.put("importanceLabel", "MISSING");
+                out.put("soundUri", "none");
+                out.put("lockscreenVisibility", -1000);
+                out.put("lockscreenVisibilityLabel", "MISSING");
+                return out;
+            }
+            int importance = ch.getImportance();
+            Uri sound = ch.getSound();
+            int vis = ch.getLockscreenVisibility();
+
+            out.put("exists", true);
+            out.put("importance", importance);
+            out.put("importanceLabel", formatImportanceLabel(importance));
+            out.put("soundUri", sound != null ? sound.toString() : "none (silent)");
+            out.put("lockscreenVisibility", vis);
+            out.put("lockscreenVisibilityLabel", formatVisibilityLabel(vis));
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static String formatImportanceLabel(int importance) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            return String.valueOf(importance);
+        }
+        switch (importance) {
+            case NotificationManager.IMPORTANCE_NONE:
+                return "IMPORTANCE_NONE (0)";
+            case NotificationManager.IMPORTANCE_MIN:
+                return "IMPORTANCE_MIN (1)";
+            case NotificationManager.IMPORTANCE_LOW:
+                return "IMPORTANCE_LOW (2)";
+            case NotificationManager.IMPORTANCE_DEFAULT:
+                return "IMPORTANCE_DEFAULT (3)";
+            case NotificationManager.IMPORTANCE_HIGH:
+                return "IMPORTANCE_HIGH (4)";
+            case NotificationManager.IMPORTANCE_MAX:
+                return "IMPORTANCE_MAX (5)";
+            case NotificationManager.IMPORTANCE_UNSPECIFIED:
+                return "IMPORTANCE_UNSPECIFIED (-1000)";
+            default:
+                return "UNKNOWN (" + importance + ")";
+        }
+    }
+
+    private static String formatVisibilityLabel(int visibility) {
+        switch (visibility) {
+            case Notification.VISIBILITY_PUBLIC:
+                return "PUBLIC (1)";
+            case Notification.VISIBILITY_PRIVATE:
+                return "PRIVATE (0)";
+            case Notification.VISIBILITY_SECRET:
+                return "SECRET (-1)";
+            case -1000:
+                return "SYSTEM_DEFAULT (-1000)";
+            default:
+                return "UNKNOWN (" + visibility + ")";
+        }
     }
 }

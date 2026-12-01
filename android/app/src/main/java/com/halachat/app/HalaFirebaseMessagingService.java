@@ -26,6 +26,17 @@ public class HalaFirebaseMessagingService extends FirebaseMessagingService {
             "call".equalsIgnoreCase(payloadType) ||
             (callId != null && !callId.trim().isEmpty());
 
+        String resolvedDiagType = (payloadType != null && !payloadType.trim().isEmpty())
+            ? payloadType.trim()
+            : (isCallPush ? "call" : (notification != null ? "notification" : "unknown"));
+        AndroidNotificationBridge.recordLastFcmMessage(
+            getApplicationContext(),
+            System.currentTimeMillis(),
+            remoteMessage.getPriority(),
+            remoteMessage.getOriginalPriority(),
+            resolvedDiagType
+        );
+
         if (isCallPush) {
             String callerName = data.get("callerName");
             if (

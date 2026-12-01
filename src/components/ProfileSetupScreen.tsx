@@ -120,7 +120,7 @@ export const ProfileSetupScreen: React.FC<ProfileSetupScreenProps> = ({
 
     try {
       console.log('[ProfileSetup] Step 2: Calling onCompleteProfile with user payload');
-      setSavingStep(isRtl ? 'جاري الاتصال بقاعدة البيانات...' : 'Writing to Firebase...');
+      setSavingStep(isRtl ? 'جاري حفظ ملفك الشخصي...' : 'Saving your profile...');
 
       await onCompleteProfile({
         name: name.trim(),

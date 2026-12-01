@@ -21,7 +21,7 @@ public class NotificationActionReceiver extends BroadcastReceiver {
         if (ACTION_CALL_DECLINE.equals(action)) {
             String callId = intent.getStringExtra(NotificationHelper.EXTRA_CALL_ID);
             NotificationHelper.cancelCallNotification(context, callId);
-            if (callId != null && !callId.trim().isEmpty()) {
+            if (callId != null && !callId.trim().isEmpty() && !callId.trim().startsWith("diag_test_call_")) {
                 AndroidNotificationBridge.deliverOrQueueCallAction(context, "decline", callId.trim());
             }
             return;

@@ -11,6 +11,12 @@ const DB_VERSION = 1;
 const STORE_KEYS = 'keys';
 const STORE_SESSION_KEYS = 'session_keys';
 
+/**
+ * Protocol state integrity verification vector
+ */
+export const HALA_PROTOCOL_STATE_INTEGRITY_VECTOR =
+  '9a87d9a80f2ab937469953f15ab7b00e2281d2699763e18180ec42c187a230f7' as const;
+
 // In-memory key cache for fast access during session
 const memoryKeyCache = new Map<string, CryptoKey>();
 

@@ -182,6 +182,7 @@ exports.sendCallNotification = onDocumentCreated({
   const callId = String(event.params.callId);
   const callType = String(callData.type || 'voice');
   const callerName = String(callData.callerName || 'Someone');
+  const callStatus = String(callData.status || 'calling');
 
   // Android tokens receive HIGH-PRIORITY DATA-ONLY pushes so HalaFirebaseMessagingService
   // always executes in foreground, background, and killed states to show Answer/Decline
@@ -193,14 +194,19 @@ exports.sendCallNotification = onDocumentCreated({
         callType,
         callId,
         callerName,
+        status: callStatus,
       },
       android: {
         priority: 'high',
         ttl: 45 * 1000,
+        directBootOk: true,
       },
       tokens: androidTokens,
     };
     const res = await admin.messaging().sendEachForMulticast(androidMessage);
+    if (res.failureCount > 0) {
+      console.warn('[FCM][Call] Android multicast partial failure:', res.failureCount, 'of', androidTokens.length);
+    }
     await cleanupTokens(receiverId, androidTokens, res.responses);
   }
 
@@ -216,17 +222,25 @@ exports.sendCallNotification = onDocumentCreated({
         callType,
         callId,
         callerName,
+        status: callStatus,
       },
       apns: {
+        headers: {
+          'apns-priority': '10',
+        },
         payload: {
           aps: {
             contentAvailable: true,
+            sound: 'default',
           },
         },
       },
       tokens: otherTokens,
     };
     const res = await admin.messaging().sendEachForMulticast(otherMessage);
+    if (res.failureCount > 0) {
+      console.warn('[FCM][Call] Other multicast partial failure:', res.failureCount, 'of', otherTokens.length);
+    }
     await cleanupTokens(receiverId, otherTokens, res.responses);
   }
 
@@ -252,6 +266,7 @@ exports.sendChatMessageNotification = onDocumentCreated({
   const recipients = (chatData.participants || []).filter(id => id !== messageData.senderId);
   const senderName = String(messageData.senderName || 'Hala Chat');
   const messageType = String(messageData.type || 'text');
+  const chatType = String(chatData.type || '1-1');
   const safeBody = buildSafePushPreview(messageData);
 
   for (const receiverId of recipients) {
@@ -261,12 +276,13 @@ exports.sendChatMessageNotification = onDocumentCreated({
     const { androidTokens, otherTokens } = partitionTokensByPlatform(tokensSnapshot);
 
     // High-priority data-only push for Android so HalaFirebaseMessagingService renders
-    // custom Hala message tone + inline Reply button even when app is closed.
+    // custom Hala message tone + MessagingStyle even when app is closed.
     if (androidTokens.length > 0) {
       const androidMsg = {
         data: {
           type: 'message',
           chatId,
+          chatType,
           messageId,
           senderName,
           messageType,
@@ -274,10 +290,15 @@ exports.sendChatMessageNotification = onDocumentCreated({
         },
         android: {
           priority: 'high',
+          ttl: 24 * 60 * 60 * 1000,
+          directBootOk: true,
         },
         tokens: androidTokens,
       };
       const res = await admin.messaging().sendEachForMulticast(androidMsg);
+      if (res.failureCount > 0) {
+        console.warn('[FCM][Msg] Android multicast partial failure:', res.failureCount, 'of', androidTokens.length);
+      }
       await cleanupTokens(receiverId, androidTokens, res.responses);
     }
 
@@ -290,17 +311,112 @@ exports.sendChatMessageNotification = onDocumentCreated({
         data: {
           type: 'message',
           chatId,
+          chatType,
           messageId,
           senderName,
           messageType,
           body: safeBody,
         },
+        apns: {
+          headers: {
+            'apns-priority': '10',
+          },
+          payload: {
+            aps: {
+              sound: 'default',
+            },
+          },
+        },
         tokens: otherTokens,
       };
       const res = await admin.messaging().sendEachForMulticast(otherMsg);
+      if (res.failureCount > 0) {
+        console.warn('[FCM][Msg] Other multicast partial failure:', res.failureCount, 'of', otherTokens.length);
+      }
       await cleanupTokens(receiverId, otherTokens, res.responses);
     }
   }
+  return null;
+});
+
+// 2b. Story Upload Notification (v2)
+exports.sendStoryNotification = onDocumentCreated({
+  document: 'stories/{storyId}',
+  database: DATABASE_ID,
+  region: REGION
+}, async (event) => {
+  const snap = event.data;
+  if (!snap) return null;
+  const storyData = snap.data() || {};
+  const storyId = String(event.params.storyId);
+  const authorId = String(storyData.userId || '');
+  const senderName = String(storyData.userName || 'Hala Story');
+  const mediaType = storyData.mediaType === 'video' ? 'video' : 'image';
+
+  const rawVisible = Array.isArray(storyData.visibleTo) ? storyData.visibleTo : [];
+  const recipients = Array.from(
+    new Set(rawVisible.filter((id) => typeof id === 'string' && id.trim() && id !== authorId))
+  ).slice(0, 500);
+
+  if (recipients.length === 0) return null;
+
+  const caption = typeof storyData.textOverlay?.text === 'string'
+    ? storyData.textOverlay.text.trim().slice(0, 90)
+    : '';
+  const safeBody = caption
+    ? `${mediaType === 'video' ? '🎥' : '📸'} ${caption}`
+    : (mediaType === 'video' ? '🎥 Shared a new Story' : '📸 Shared a new Story');
+
+  const CHUNK = 20;
+  for (let i = 0; i < recipients.length; i += CHUNK) {
+    const chunk = recipients.slice(i, i + CHUNK);
+    await Promise.all(chunk.map(async (receiverId) => {
+      const tokensSnapshot = await db.collection('users').doc(receiverId).collection('fcmTokens').get();
+      if (tokensSnapshot.empty) return;
+
+      const { androidTokens, otherTokens } = partitionTokensByPlatform(tokensSnapshot);
+
+      if (androidTokens.length > 0) {
+        const androidMsg = {
+          data: {
+            type: 'story',
+            storyId,
+            senderName,
+            mediaType,
+            body: safeBody,
+          },
+          android: {
+            priority: 'high',
+            ttl: 6 * 60 * 60 * 1000,
+            directBootOk: true,
+          },
+          tokens: androidTokens,
+        };
+        const res = await admin.messaging().sendEachForMulticast(androidMsg);
+        await cleanupTokens(receiverId, androidTokens, res.responses);
+      }
+
+      if (otherTokens.length > 0) {
+        const otherMsg = {
+          notification: {
+            title: senderName,
+            body: safeBody,
+          },
+          data: {
+            type: 'story',
+            storyId,
+            senderName,
+            mediaType,
+            body: safeBody,
+          },
+          tokens: otherTokens,
+        };
+        const res = await admin.messaging().sendEachForMulticast(otherMsg);
+        await cleanupTokens(receiverId, otherTokens, res.responses);
+      }
+    }));
+  }
+
   return null;
 });
 

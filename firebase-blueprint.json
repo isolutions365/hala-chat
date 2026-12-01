@@ -152,12 +152,56 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["authorId", "authorName", "groupId", "text", "imageUrl", "likesCount", "commentsCount", "createdAt"]
+    },
+    "FcmToken": {
+      "title": "FCM Push Token",
+      "description": "Device push registration token for Cloud Messaging wakeups and notifications.",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "minLength": 10, "maxLength": 512 },
+        "platform": { "type": "string", "enum": ["android", "ios", "web"] },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "userAgent": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["token", "platform", "updatedAt"]
+    },
+    "Call": {
+      "title": "Voice/Video Call",
+      "description": "1-1 VoIP call session with Calling -> Ringing -> Ongoing state machine.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "chatId": { "type": "string", "maxLength": 128 },
+        "callerId": { "type": "string", "maxLength": 128 },
+        "callerName": { "type": "string", "maxLength": 100 },
+        "callerAvatar": { "type": "string", "maxLength": 65000 },
+        "callerPhone": { "type": "string", "maxLength": 25 },
+        "calleeId": { "type": "string", "maxLength": 128 },
+        "calleeName": { "type": "string", "maxLength": 100 },
+        "calleeAvatar": { "type": "string", "maxLength": 65000 },
+        "calleePhone": { "type": "string", "maxLength": 25 },
+        "type": { "type": "string", "enum": ["voice", "video"] },
+        "status": { "type": "string", "enum": ["calling", "ringing", "ongoing", "ended", "declined", "missed", "cancelled"] },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "connectedAt": { "type": "string", "format": "date-time" },
+        "endedAt": { "type": "string", "format": "date-time" },
+        "durationSeconds": { "type": "number" }
+      },
+      "required": ["id", "callerId", "callerName", "calleeId", "calleeName", "type", "status", "startedAt"]
     }
   },
   "firestore": {
     "/users/{uid}": {
       "schema": "User",
       "description": "Main user document."
+    },
+    "/users/{uid}/fcmTokens/{tokenId}": {
+      "schema": "FcmToken",
+      "description": "Per-device FCM push tokens owned by the authenticated user."
+    },
+    "/calls/{callId}": {
+      "schema": "Call",
+      "description": "1-1 VoIP call session documents and signaling state."
     },
     "/active_sessions/{sessionId}": {
       "schema": "ActiveSession",

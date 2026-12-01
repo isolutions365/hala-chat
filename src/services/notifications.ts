@@ -11,11 +11,51 @@ export interface NotificationAdapter {
   showNotification(title: string, options?: NotificationOptions): void;
 }
 
+export interface AndroidChannelDiagnostics {
+  id: string;
+  exists: boolean;
+  importance: number;
+  importanceLabel: string;
+  soundUri: string;
+  lockscreenVisibility: number;
+  lockscreenVisibilityLabel: string;
+}
+
+export interface AndroidLastFcmDiagnostics {
+  received: boolean;
+  timeMs?: number;
+  priority?: number;
+  priorityLabel?: string;
+  originalPriority?: number;
+  originalPriorityLabel?: string;
+  type?: string;
+}
+
+export interface AndroidNotificationDiagnostics {
+  sdkInt: number;
+  androidRelease?: string;
+  manufacturer: string;
+  model?: string;
+  notificationsEnabled: boolean;
+  postNotificationsGranted?: boolean;
+  canUseFullScreenIntent: boolean;
+  channels: {
+    calls: AndroidChannelDiagnostics;
+    messages: AndroidChannelDiagnostics;
+  };
+  isIgnoringBatteryOptimizations: boolean;
+  appStandbyBucket: number;
+  appStandbyBucketLabel: string;
+  fcmTokenPresent: boolean;
+  lastFcmMessage: AndroidLastFcmDiagnostics;
+}
+
 export interface HalaAndroidNotificationsBridge {
   isSupported(): boolean;
   getPermissionStatus(): string;
   requestPermission(): void;
   openNotificationSettings?(): void;
+  openBatteryOptimizationSettings?(): void;
   canUseFullScreenIntent?(): boolean;
   openFullScreenIntentSettings?(): void;
   setIncomingCallScreenFlags?(active: boolean): void;
@@ -28,6 +68,8 @@ export interface HalaAndroidNotificationsBridge {
   stopCallRingtone?(): void;
   getFcmToken(): string;
   consumePendingActions?(): string;
+  getNotificationDiagnostics?(): string;
+  scheduleTestIncomingCall?(delaySeconds: number): void;
 }
 
 export function getAndroidNotificationBridge(): HalaAndroidNotificationsBridge | null {
@@ -38,6 +80,35 @@ export function getAndroidNotificationBridge(): HalaAndroidNotificationsBridge |
     return candidate;
   }
   return null;
+}
+
+export function getAndroidNotificationDiagnostics(): AndroidNotificationDiagnostics | null {
+  const bridge = getAndroidNotificationBridge();
+  if (!bridge || typeof bridge.getNotificationDiagnostics !== 'function') {
+    return null;
+  }
+  try {
+    const raw = bridge.getNotificationDiagnostics();
+    if (!raw) return null;
+    return JSON.parse(raw) as AndroidNotificationDiagnostics;
+  } catch (err) {
+    console.warn('[NotificationsService] Failed to parse notification diagnostics:', err);
+    return null;
+  }
+}
+
+export function scheduleAndroidTestIncomingCall(delaySeconds = 10): boolean {
+  const bridge = getAndroidNotificationBridge();
+  if (!bridge || typeof bridge.scheduleTestIncomingCall !== 'function') {
+    return false;
+  }
+  try {
+    bridge.scheduleTestIncomingCall(delaySeconds);
+    return true;
+  } catch (err) {
+    console.warn('[NotificationsService] Failed to schedule test incoming call:', err);
+    return false;
+  }
 }
 
 export function cancelAndroidCallNotification(callId?: string): void {

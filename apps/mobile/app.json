@@ -1,0 +1,87 @@
+{
+  "expo": {
+    "name": "Hala Chat",
+    "slug": "hala-chat",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "halachat",
+    "icon": "./assets/icon.png",
+    "primaryColor": "#087F75",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "jsEngine": "hermes",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#066355"
+    },
+    "ios": {
+      "bundleIdentifier": "com.halachat.app",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Capture quick Snaps, Reels, and video calls in Hala Chat.",
+        "NSMicrophoneUsageDescription": "Record voice notes and join voice or video calls.",
+        "NSLocationWhenInUseUsageDescription": "Share locations in chat and view nearby Majlis events.",
+        "UIBackgroundModes": [
+          "voip",
+          "remote-notification",
+          "audio"
+        ]
+      }
+    },
+    "android": {
+      "package": "com.halachat.app",
+      "versionCode": 200,
+      "backgroundColor": "#066355",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#066355"
+      },
+      "googleServicesFile": "./google-services.json",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.USE_FULL_SCREEN_INTENT",
+        "android.permission.MANAGE_OWN_CALLS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+        "android.permission.FOREGROUND_SERVICE_CAMERA",
+        "android.permission.WAKE_LOCK",
+        "android.permission.VIBRATE"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 24,
+            "compileSdkVersion": 35,
+            "targetSdkVersion": 35,
+            "kotlinVersion": "1.9.25"
+          },
+          "ios": {
+            "deploymentTarget": "15.1",
+            "useFrameworks": "static"
+          }
+        }
+      ],
+      "@react-native-firebase/app",
+      "@react-native-firebase/auth",
+      "@react-native-firebase/messaging",
+      "expo-sqlite",
+      "./plugins/withAndroidCallKeep.cjs"
+    ]
+  }
+}

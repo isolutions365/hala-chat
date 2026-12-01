@@ -274,7 +274,7 @@ export const PhoneAuthScreen: React.FC<PhoneAuthScreenProps> = ({
         <p className="text-sm text-slate-500 mb-6">
           {isRtl
             ? 'سنرسل لك رمز تحقق عبر الرسائل النصية OTP لإنشاء حسابك وتوثيقه'
-            : 'We will send a real SMS verification code (OTP) via Firebase to confirm your number'}
+            : 'We will send an SMS verification code (OTP) to confirm your number'}
         </p>
 
 

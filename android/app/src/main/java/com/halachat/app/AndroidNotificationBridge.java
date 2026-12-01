@@ -1,18 +1,22 @@
 package com.halachat.app;
 
 import android.Manifest;
+import android.app.usage.UsageStatsManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationManagerCompat;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
+import com.google.firebase.messaging.RemoteMessage;
 import java.lang.ref.WeakReference;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -24,6 +28,10 @@ public class AndroidNotificationBridge {
     private static final String KEY_FCM_TOKEN = "fcm_token";
     private static final String KEY_PENDING_ACTIONS = "pending_actions";
     private static final String KEY_PERM_DENIED_FOREVER = "post_notif_denied_forever";
+    private static final String KEY_LAST_FCM_TIME = "last_fcm_time";
+    private static final String KEY_LAST_FCM_PRIORITY = "last_fcm_priority";
+    private static final String KEY_LAST_FCM_ORIG_PRIORITY = "last_fcm_original_priority";
+    private static final String KEY_LAST_FCM_TYPE = "last_fcm_type";
 
     private static WeakReference<AndroidNotificationBridge> activeBridgeRef = new WeakReference<>(null);
 
@@ -157,6 +165,26 @@ public class AndroidNotificationBridge {
     }
 
     @JavascriptInterface
+    public void openBatteryOptimizationSettings() {
+        activity.runOnUiThread(() -> {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    Intent intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    activity.startActivity(intent);
+                    return;
+                }
+            } catch (Throwable ignored) {}
+            try {
+                Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                fallback.setData(Uri.fromParts("package", activity.getPackageName(), null));
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(fallback);
+            } catch (Throwable ignoredFallback) {}
+        });
+    }
+
+    @JavascriptInterface
     public void setIncomingCallScreenFlags(boolean active) {
         activity.runOnUiThread(() -> activity.applyIncomingCallScreenFlags(active));
     }
@@ -231,12 +259,149 @@ public class AndroidNotificationBridge {
         }
     }
 
+    @JavascriptInterface
+    public String getNotificationDiagnostics() {
+        NotificationHelper.ensureNotificationChannels(activity);
+        JSONObject root = new JSONObject();
+        try {
+            root.put("sdkInt", Build.VERSION.SDK_INT);
+            root.put("androidRelease", Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : "");
+            root.put("manufacturer", Build.MANUFACTURER != null ? Build.MANUFACTURER : "unknown");
+            root.put("model", Build.MODEL != null ? Build.MODEL : "unknown");
+
+            boolean notifEnabled = NotificationManagerCompat.from(activity).areNotificationsEnabled();
+            boolean postGranted =
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ActivityCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED;
+            root.put("notificationsEnabled", notifEnabled);
+            root.put("postNotificationsGranted", postGranted);
+            root.put("canUseFullScreenIntent", NotificationHelper.canUseFullScreenIntent(activity));
+
+            JSONObject channels = new JSONObject();
+            channels.put("calls", NotificationHelper.getChannelDiagnosticsJson(activity, NotificationHelper.CHANNEL_CALLS));
+            channels.put("messages", NotificationHelper.getChannelDiagnosticsJson(activity, NotificationHelper.CHANNEL_MESSAGES));
+            root.put("channels", channels);
+
+            boolean ignoringBatteryOpt = true;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                try {
+                    PowerManager pm = (PowerManager) activity.getSystemService(Context.POWER_SERVICE);
+                    ignoringBatteryOpt = pm != null && pm.isIgnoringBatteryOptimizations(activity.getPackageName());
+                } catch (Throwable ignored) {
+                    ignoringBatteryOpt = false;
+                }
+            }
+            root.put("isIgnoringBatteryOptimizations", ignoringBatteryOpt);
+
+            int standbyBucket = -1;
+            String standbyLabel = "N/A (SDK < 28)";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    UsageStatsManager usm = (UsageStatsManager) activity.getSystemService(Context.USAGE_STATS_SERVICE);
+                    if (usm != null) {
+                        standbyBucket = usm.getAppStandbyBucket();
+                        standbyLabel = formatStandbyBucketLabel(standbyBucket);
+                    } else {
+                        standbyLabel = "UNAVAILABLE";
+                    }
+                } catch (Throwable t) {
+                    standbyLabel = "ERROR";
+                }
+            }
+            root.put("appStandbyBucket", standbyBucket);
+            root.put("appStandbyBucketLabel", standbyLabel);
+
+            SharedPreferences prefs = activity.getSharedPreferences(PREFS_NAME, MainActivity.MODE_PRIVATE);
+            String token = prefs.getString(KEY_FCM_TOKEN, "");
+            root.put("fcmTokenPresent", token != null && !token.trim().isEmpty());
+
+            JSONObject lastFcm = new JSONObject();
+            long lastTime = prefs.getLong(KEY_LAST_FCM_TIME, 0L);
+            if (lastTime > 0L) {
+                int prio = prefs.getInt(KEY_LAST_FCM_PRIORITY, RemoteMessage.PRIORITY_UNKNOWN);
+                int origPrio = prefs.getInt(KEY_LAST_FCM_ORIG_PRIORITY, RemoteMessage.PRIORITY_UNKNOWN);
+                String msgType = prefs.getString(KEY_LAST_FCM_TYPE, "unknown");
+                lastFcm.put("received", true);
+                lastFcm.put("timeMs", lastTime);
+                lastFcm.put("priority", prio);
+                lastFcm.put("priorityLabel", formatFcmPriorityLabel(prio));
+                lastFcm.put("originalPriority", origPrio);
+                lastFcm.put("originalPriorityLabel", formatFcmPriorityLabel(origPrio));
+                lastFcm.put("type", msgType != null ? msgType : "unknown");
+            } else {
+                lastFcm.put("received", false);
+            }
+            root.put("lastFcmMessage", lastFcm);
+        } catch (Throwable ignored) {}
+        return root.toString();
+    }
+
+    @JavascriptInterface
+    public void scheduleTestIncomingCall(int delaySeconds) {
+        long delayMs = Math.max(1, delaySeconds) * 1000L;
+        NotificationHelper.scheduleTestIncomingCallNotification(activity, delayMs);
+    }
+
     public static void saveFcmToken(Context context, String token) {
         if (token == null || token.trim().isEmpty()) {
             return;
         }
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         prefs.edit().putString(KEY_FCM_TOKEN, token.trim()).apply();
+    }
+
+    public static void recordLastFcmMessage(
+        Context context,
+        long timeMs,
+        int priority,
+        int originalPriority,
+        String type
+    ) {
+        if (context == null) {
+            return;
+        }
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs
+            .edit()
+            .putLong(KEY_LAST_FCM_TIME, timeMs)
+            .putInt(KEY_LAST_FCM_PRIORITY, priority)
+            .putInt(KEY_LAST_FCM_ORIG_PRIORITY, originalPriority)
+            .putString(KEY_LAST_FCM_TYPE, (type != null && !type.trim().isEmpty()) ? type.trim() : "unknown")
+            .apply();
+    }
+
+    private static String formatFcmPriorityLabel(int priority) {
+        switch (priority) {
+            case RemoteMessage.PRIORITY_HIGH:
+                return "HIGH (1)";
+            case RemoteMessage.PRIORITY_NORMAL:
+                return "NORMAL (2)";
+            case RemoteMessage.PRIORITY_UNKNOWN:
+            default:
+                return "UNKNOWN (" + priority + ")";
+        }
+    }
+
+    private static String formatStandbyBucketLabel(int bucket) {
+        switch (bucket) {
+            case 5:
+                return "EXEMPTED (5)";
+            case UsageStatsManager.STANDBY_BUCKET_ACTIVE:
+                return "ACTIVE (10)";
+            case UsageStatsManager.STANDBY_BUCKET_WORKING_SET:
+                return "WORKING_SET (20)";
+            case UsageStatsManager.STANDBY_BUCKET_FREQUENT:
+                return "FREQUENT (30)";
+            case UsageStatsManager.STANDBY_BUCKET_RARE:
+                return "RARE (40)";
+            case 45:
+                return "RESTRICTED (45)";
+            case 50:
+                return "NEVER (50)";
+            default:
+                return "BUCKET_" + bucket;
+        }
     }
 
     private static void queuePendingAction(Context context, JSONObject payload) {
